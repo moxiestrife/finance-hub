@@ -39,6 +39,16 @@ body.authed > .main {
   width: 100%;
   background: var(--hero-glow), var(--surface);
 }
+/* Stick to viewport while document scrolls — scrollbar stays on browser edge */
+.pensive-shell .side-rail {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  overflow: auto;
+}
 .pensive-shell .desktop-main {
   display: flex;
   flex-direction: column;
@@ -46,11 +56,18 @@ body.authed > .main {
   min-height: 0;
   flex: 1;
 }
+/* Document scroll only — no nested content scrollbars (they sit inset inside max-width pages) */
 .pensive-shell .app-pages {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: visible;
   padding-bottom: calc(var(--safe-bottom, 0px) + 8px);
+}
+.pensive-shell .app-page[data-page="home"],
+.pensive-shell .app-page[data-page="monthly"],
+.pensive-shell .app-page[data-page="payables"],
+.pensive-shell #tab-home {
+  overflow: visible;
 }
 .pensive-shell .app-page,
 .pensive-shell .app-page.tab-content {
@@ -65,7 +82,9 @@ body.authed > .main {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 28px 8px;
+  padding: var(--app-bar-pad-top, 14px) 28px var(--app-bar-pad-bottom, 8px);
+  min-height: var(--app-bar-min-height);
+  box-sizing: border-box;
   position: sticky;
   top: 0;
   z-index: var(--z-sticky, 100);
@@ -102,6 +121,8 @@ body.authed > .main {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+  /* Same row height as scope toggle — keeps header stable when switch is hidden */
+  min-height: var(--app-bar-control-height, 40px);
 }
 /* Scope sits with profile — not centered away from monogram */
 .pensive-shell .app-bar-right .scope-switch {
@@ -117,7 +138,7 @@ body.authed > .main {
   display: inline-flex !important;
   align-items: center;
   gap: 8px;
-  height: 40px;
+  height: var(--app-bar-control-height, 40px);
   background: none;
   padding: 0;
   border: none;
@@ -586,7 +607,7 @@ body.authed .action-dock[hidden] {
   }
   .pensive-shell .app-pages {
     padding-bottom: calc(var(--bottom-nav-reserve, 76px) + 24px);
-    overflow: auto;
+    overflow: visible;
   }
 
   /* App bar: brand | month (when Monthly) | scope+profile */
@@ -594,7 +615,10 @@ body.authed .action-dock[hidden] {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    padding: 10px 14px 8px;
+    --app-bar-pad-top: 10px;
+    --app-bar-pad-bottom: 8px;
+    padding: var(--app-bar-pad-top) 14px var(--app-bar-pad-bottom);
+    min-height: var(--app-bar-min-height);
     gap: 8px;
   }
   .pensive-shell .app-bar .brand {

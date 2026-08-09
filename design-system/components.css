@@ -126,12 +126,16 @@
   padding-bottom: calc(var(--bottom-nav-reserve) + var(--space-3));
 }
 .phone .app-page[data-page="home"],
-.desktop-main .app-page[data-page="home"],
 .phone .app-page[data-page="monthly"],
-.desktop-main .app-page[data-page="monthly"],
-.phone .app-page[data-page="payables"],
-.desktop-main .app-page[data-page="payables"] {
+.phone .app-page[data-page="payables"] {
   overflow: auto;
+}
+/* Desktop live shell scrolls on the document (browser-edge scrollbar).
+   Mock .desktop-main pages keep auto via components; production overrides in app.css. */
+.desktop-main .app-page[data-page="home"],
+.desktop-main .app-page[data-page="monthly"],
+.desktop-main .app-page[data-page="payables"] {
+  overflow: visible;
 }
 /* Phone chrome: no persistent scrollbar gutter (real devices hide it) */
 .phone .app-page,
@@ -151,7 +155,7 @@
 .scope-switch {
   display: none;
   align-items: center;
-  height: 40px;
+  height: var(--app-bar-control-height, 40px);
   gap: 8px;
   flex-shrink: 0;
   background: none;

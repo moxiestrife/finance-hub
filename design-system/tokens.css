@@ -87,7 +87,12 @@
   --page-gap-desktop: 14px;
   --content-max-desktop: 1480px;
   --content-max-settings: 620px;
-  --app-bar-height: 48px;
+  /* App bar always reserves toggle-row height (Just me / Household) even when hidden */
+  --app-bar-control-height: 40px;
+  --app-bar-pad-top: 14px;
+  --app-bar-pad-bottom: 8px;
+  --app-bar-min-height: calc(var(--app-bar-pad-top) + var(--app-bar-control-height) + var(--app-bar-pad-bottom));
+  --app-bar-height: var(--app-bar-min-height);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --bottom-nav-offset: calc(12px + var(--safe-bottom));

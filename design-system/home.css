@@ -11,7 +11,8 @@
   max-width: none;
   margin: 0;
   padding: 0;
-  overflow: auto;
+  /* Scroll on the document so the bar sits on the browser edge, not inside the page */
+  overflow: visible;
 }
 
 #tab-home .home-hero-mount {

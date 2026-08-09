@@ -2675,6 +2675,7 @@ function _switchBudgetUser(newUser) {
   // Wipe local state so the old user's data never bleeds through while Firebase loads
   state = { months: {}, settings: {}, accounts: [...DEFAULT_ACCOUNTS] };
   firebaseDataLoaded = false;
+  homePeriodId = null; // don't inherit the other user's month/period cursor
   homeOtherBudget = null;
   homeOtherBudgetStatus = 'idle';
   homeOtherBudgetReq++;
@@ -3880,8 +3881,18 @@ function homeDefaultPeriodId() {
   const list = homePeriodList();
   if (!list.length) return null;
   const preferred = mKey(curYear, curMonth);
-  const inMonth = list.filter((p) => p.key === preferred);
-  const pool = inMonth.length ? inMonth : list;
+  let pool = list.filter((p) => p.key === preferred);
+  if (!pool.length) {
+    // Prefer the nearest month with data (latest on/before preferred, else next ahead).
+    // Never fall back to "first unpaid across all history" — that yanked Eric to May.
+    const keys = [...new Set(list.map((p) => p.key))].sort();
+    const target =
+      keys.filter((k) => k <= preferred).pop() ||
+      keys.find((k) => k >= preferred) ||
+      keys[keys.length - 1];
+    pool = list.filter((p) => p.key === target);
+  }
+  if (!pool.length) return null;
   const unpaid = pool.find((p) => (p.period.bills || []).some((b) => !b.done));
   return (unpaid || pool[pool.length - 1]).id;
 }
@@ -3891,16 +3902,35 @@ function homeResolvePeriodRef() {
   if (!list.length) return null;
   let id = homePeriodId;
   if (!id || !list.some((p) => p.id === id)) {
+    const preferred = mKey(curYear, curMonth);
+    const inMonth = list.some((p) => p.key === preferred);
+    // Monthly create-flow: user parked on a month with no data — don't invent a
+    // cursor in another month (that made period-nav + re-entry jump back to May).
+    if (!inMonth && curTab === 'monthly') {
+      return null;
+    }
     id = homeDefaultPeriodId();
     homePeriodId = id;
+    // Keep calendar in sync when the default lands in another month
+    if (id) {
+      const hit = list.find((p) => p.id === id);
+      if (hit) {
+        const [yy, mm] = hit.key.split('-').map(Number);
+        if (yy && mm) {
+          curYear = yy;
+          curMonth = mm - 1;
+        }
+      }
+    }
   }
-  return list.find((p) => p.id === id) || list[list.length - 1];
+  return id ? (list.find((p) => p.id === id) || list[list.length - 1]) : null;
 }
 
 function shiftHomePeriod(dir) {
   const list = homePeriodList();
   if (!list.length) return;
   const cur = homeResolvePeriodRef();
+  if (!cur) return;
   const i = list.findIndex((p) => p.id === cur.id);
   const next = i + (dir < 0 ? -1 : 1);
   if (next < 0 || next >= list.length) return;
