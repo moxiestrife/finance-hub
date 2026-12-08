@@ -4,9 +4,7 @@
 
 ## Task summary
 
-1) Desktop scroll: sticky side rail + document scrollbar on browser edge.
-2) Eric month cursor: login / Monthly re-entry was jumping to May because `homeDefaultPeriodId` picked the oldest unpaid period across all history, and empty-month Monthly renders re-poisoned `homePeriodId` via period nav.
-3) App bar min-height reserves scope-toggle row so header height is stable with or without Just me / Household.
+Restore Monthly bill editing. Double-click on a bill, including a recurring one, should show name, amount, and account on the row.
 
 ## Work type
 
@@ -14,42 +12,43 @@
 
 ## QA tier
 
-**Tier:** 2 — Home/Monthly period cursor behavior (multi-path: login, tab switch, empty month)
+**Tier:** 1 — localized layout fix in the existing Monthly row. Same repair already made in the old sparkkeeping copy of this app.
 
 ## User intent (verbatim)
 
-1. "can you fix the left panel on web so it's not scrolling with parent?"
-2. "a verttcal scrollbar appeared in the content area. It should be on the right end of the browser and not in the container window, and should only appear when scrolling."
-3. "can you also check Eric's view. Seems when he logs in the view defaults to May and when he goes back to monthly, goes back to may"
-4. "Can you also fix the headers seems the height is different when there's a toggle… min height to assume there's a toggle"
-5. "okay seems good now. please ship"
+"can you check how we fixed the edit function for the pensive app in Sparkkeeper? I need it fixed for Pensive since I am trying to edit a recurring bill and it's broken"
+
+"it could be in the sparkkeeping workspace since that's the old version"
 
 ## Acceptance criteria
 
-- [x] AC-1: Side rail stays put while content scrolls
-- [x] AC-2: Scrollbar on browser edge; only when content overflows
-- [x] AC-3: Eric login defaults to nearest month with data to today (not oldest unpaid / May)
-- [x] AC-4: Navigating to another month then leaving & returning to Monthly does not yank back to May
-- [x] AC-5: Empty-month Monthly create-flow does not invent a cursor in another month via period nav
-- [x] AC-6: Elly fortnightly Home/Monthly cursor still prefers unpaid within the preferred month
-- [x] AC-7: App bar height matches with or without scope toggle
+- [x] AC-1: Double-click a Monthly expense row (recurring or one-off) shows a name field, an amount field, and an account dropdown, each wide enough to use
+- [x] AC-2: While editing, the closed-row name, amount, account tag, paid check, and more button are hidden
+- [x] AC-3: Closing the row restores that chrome
+- [x] AC-4: Salary and extra income edit on the same row. The salary name stays visible. There is no blank row above the fields.
+
+## Verification notes
+
+- Source of the fix: sparkkeeping chat on 21 Oct 2026. `grid-area: unset` cancelled the full-width edit line, so only the account dropdown was visible. The finished layout puts the fields on the row.
+- Local page, unsigned, with a sample December month: double-click on a recurring Internet row showed name, amount, and account dropdown. Changing the name saved on the bill and left it recurring. Closing the row brought the label back.
+- Money in: opening Salary shows the name, the amount, and Starts on one row. Extra income shows name, amount, and the recurring control on one row. Closing Salary restores the label and the amount.
+
+- Money in alignment: Salary and extra income share `--edit-name-col` and `--edit-amt-col` on desktop, so the name, amount, and third control start at the same x position in both rows. At 390px both rows stay inside the card.
+
+- Paid button: one tap, no modal. Unpaid selection shows Paid (check_circle) and marks paid. Paid selection shows Not paid (remove_done) and marks unpaid. A mixed selection shows Paid. Checked locally with `save()` stubbed. Linked payables still sync through `toggleDone`. The unused Mark As modal and its functions were removed.
 
 ## Files touched
 
-- `design-system/app.css` — sticky rail; document scroll; app-bar min-height
-- `design-system/home.css` — `#tab-home` overflow visible
-- `design-system/components.css` — desktop app-page overflow visible; scope height token
-- `design-system/tokens.css` — `--app-bar-control-height` / `--app-bar-min-height`
-- `index.html` — `homeDefaultPeriodId`, `homeResolvePeriodRef`, `shiftHomePeriod` null guard, clear `homePeriodId` on budget user switch
+- `design-system/monthly.css`
+- `index.html` — extra income row class
 - `.cursor/qa/session-traceability.md`
 
 ## Regression risks
 
-- Home default when current calendar month empty (should land on latest ≤ today)
-- Monthly empty-month period nav label (“No period”)
-- Impersonate Eric / back to Elly cursor reset
-- Elly multi-period unpaid preference within month
+- Three-up period cards and the phone layout both set their own row grid. The expanded rule has to win in both, including the cell named `main`.
+- Salary keeps its name while editing. Bills and extra income replace the closed label with the field.
+- `display: contents` on the edit wrap makes the inputs grid items. A later `> *` reset must not clear their grid areas.
 
 ## Status
 
-Rose: **PASS WITH NOTES** ([Rose](3f0f177d-d2c6-4662-9d74-fb9d4241809d)). Follow-ups applied. Shipped to `main` for GitHub Pages.
+Verified locally. Tier 1, so Rose was not run. Signed-in Firebase data was not edited.

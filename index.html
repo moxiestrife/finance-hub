@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" data-theme="light" data-palette="azulejo">
 <head>
 <meta charset="UTF-8">
@@ -2003,10 +2003,16 @@ body:not(.authed) .chat-backdrop { display: none !important; }
         <article class="settings-card" id="settings-salary-card">
           <div class="settings-card-title">Money defaults</div>
           <label class="settings-field">
-            <span><span class="settings-row-label">Salary</span><span class="settings-row-hint">Default fortnightly salary used by Monthly</span></span>
+            <span><span class="settings-row-label">Salary</span><span class="settings-row-hint" id="salaryHint">Used for pay dates before the first start date.</span></span>
             <span class="field-with-prefix"><span>$</span><input class="admin-salary-input" type="number" id="salaryInput" step="0.01" placeholder="4524.58"></span>
           </label>
+          <p class="settings-row-hint" id="salaryInEffect" hidden></p>
+          <label class="settings-field">
+            <span><span class="settings-row-label">Starts on</span><span class="settings-row-hint">Leave blank to update the earlier salary. Pick a date to start a new amount then.</span></span>
+            <input type="date" id="salaryStartInput">
+          </label>
           <div class="settings-actions"><button class="text-btn" type="button" onclick="saveSettings()">Save salary</button></div>
+          <div id="salary-change-list" class="settings-account-list salary-change-list"></div>
         </article>
 
         <article class="settings-card" id="settings-accounts-card">
@@ -2443,35 +2449,6 @@ body:not(.authed) .chat-backdrop { display: none !important; }
     <div class="modal-footer">
       <button class="modal-btn ghost" onclick="closeModal('modal-recurrence')">Cancel</button>
       <button class="modal-btn primary" onclick="confirmRecurrence()">Apply</button>
-    </div>
-  </div>
-</div>
-
-<!-- ═══ MODAL: Mark As Paid ═══ -->
-<div class="modal-overlay" id="modal-markas">
-  <div class="modal-box">
-    <div class="modal-header">
-      <h3>Mark as paid</h3>
-      <button class="modal-close" onclick="closeModal('modal-markas')">✕</button>
-    </div>
-    <div class="modal-body">
-      <p style="font-size:0.82rem;color:#6b7280;margin-bottom:14px">Apply to all <strong id="markas-sel-count">selected</strong> rows.</p>
-      <div class="recur-options">
-        <div class="recur-option" id="markas-opt-done" onclick="selectMarkAsOpt(true)">
-          <span class="recur-icon">✅</span>
-          <div class="recur-label">Paid</div>
-          <div class="recur-sub">Marked as paid</div>
-        </div>
-        <div class="recur-option" id="markas-opt-undone" onclick="selectMarkAsOpt(false)">
-          <span class="recur-icon">⬜</span>
-          <div class="recur-label">Unpaid</div>
-          <div class="recur-sub">Still outstanding</div>
-        </div>
-      </div>
-    </div>
-    <div class="modal-footer">
-      <button class="modal-btn ghost" onclick="closeModal('modal-markas')">Cancel</button>
-      <button class="modal-btn primary" onclick="confirmMarkAs()">Apply</button>
     </div>
   </div>
 </div>
@@ -3000,8 +2977,7 @@ function listenBudget() {
     if (val) {
       state = val;
       if (!state.accounts) state.accounts = [...DEFAULT_ACCOUNTS];
-      const si = document.getElementById('salaryInput');
-      if (si) si.value = state.settings?.salary || 4524.58;
+      fillSalaryForm();
       firebaseDataLoaded = true;
       try {
         const pfx = activeBudgetBackupPrefix();
@@ -3166,8 +3142,8 @@ async function renderCompare() {
   const ellyBills = Object.values(ellyGrouped);
   const ericBills = ericPeriods.flatMap(p => (p.bills || []).filter(b => b.recurring));
 
-  const ellyMonthlySalary = (state.settings?.salary || 0) * ellyPeriods.length;
-  const ericMonthlySalary = ericData.settings?.salary || 0;
+  const ellyMonthlySalary = monthSalaryTotal(ellyPeriods, state.settings);
+  const ericMonthlySalary = monthSalaryTotal(ericPeriods, ericData.settings);
 
   const ellyRecurring = ellyBills.filter(b => b.recurring);
   const ellyVariable  = ellyBills.filter(b => !b.recurring);
@@ -3299,8 +3275,7 @@ function renderAdmin() {
 }
 
 function renderSettings() {
-  const salaryInput = document.getElementById('salaryInput');
-  if (salaryInput) salaryInput.value = state.settings?.salary || 4524.58;
+  fillSalaryForm();
   renderAdminAccounts();
   applyRoleUI();
   syncAppearanceControls();
@@ -3572,6 +3547,100 @@ function parsePeriodDate(str) {
 function formatPeriodDate(d) {
   const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   return `${d.getDate()} ${mo[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+function isoFromDate(d) {
+  if (!d) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function parseIsoDate(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  return new Date(+m[1], +m[2] - 1, +m[3]);
+}
+
+function periodDateIso(period) {
+  return isoFromDate(parsePeriodDate(period?.date));
+}
+
+function salaryChangesOf(settings) {
+  const raw = settings?.salaryChanges;
+  const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.values(raw) : []);
+  const byFrom = new Map();
+  list.forEach(row => {
+    if (!row) return;
+    const from = String(row.from || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return;
+    const amount = parseFloat(row.amount);
+    if (!Number.isFinite(amount)) return;
+    byFrom.set(from, { id: row.id || ('sc' + from.replace(/-/g, '')), amount, from });
+  });
+  return [...byFrom.values()].sort((a, b) => a.from < b.from ? -1 : 1);
+}
+
+function baselineSalary(settings) {
+  const n = parseFloat(settings?.salary);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function salaryOnDate(date, settings) {
+  const base = baselineSalary(settings);
+  const iso = date instanceof Date ? isoFromDate(date) : String(date || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return base;
+  let amount = base;
+  salaryChangesOf(settings).forEach(row => {
+    if (row.from <= iso) amount = row.amount;
+  });
+  return amount;
+}
+
+function salaryForPeriod(period, settings) {
+  const iso = periodDateIso(period);
+  return iso ? salaryOnDate(iso, settings || state.settings) : baselineSalary(settings || state.settings);
+}
+
+function monthSalaryTotal(periods, settings) {
+  const list = Array.isArray(periods)
+    ? periods
+    : (periods && typeof periods === 'object'
+      ? Object.keys(periods).sort((a, b) => Number(a) - Number(b)).map(k => periods[k])
+      : []);
+  if (!list.length) return baselineSalary(settings);
+  return list.reduce((sum, period) => sum + salaryForPeriod(period, settings), 0);
+}
+
+function previousPayPeriod(key, pi) {
+  const periods = state.months?.[key]?.periods;
+  const list = Array.isArray(periods) ? periods : [];
+  if (pi > 0) return list[pi - 1] || null;
+  const keys = Object.keys(state.months || {}).sort();
+  const idx = keys.indexOf(key);
+  if (idx <= 0) return null;
+  const prev = state.months[keys[idx - 1]]?.periods;
+  const prevList = Array.isArray(prev) ? prev : [];
+  return prevList.length ? prevList[prevList.length - 1] : null;
+}
+
+function salaryFromLabel(period, settings, prevPeriod) {
+  const mine = salaryForPeriod(period, settings);
+  const prev = prevPeriod ? salaryForPeriod(prevPeriod, settings) : baselineSalary(settings);
+  if (Math.abs(mine - prev) < 0.001) return '';
+  const iso = periodDateIso(period);
+  let active = null;
+  salaryChangesOf(settings).forEach(row => {
+    if (iso && row.from <= iso) active = row;
+  });
+  const d = active ? parseIsoDate(active.from) : null;
+  return d ? `From ${formatPeriodDate(d)}` : '';
+}
+
+function upsertSalaryChange(amount, fromIso) {
+  if (!state.settings) state.settings = { salary: 0 };
+  const changes = salaryChangesOf(state.settings).filter(row => row.from !== fromIso);
+  changes.push({ id: 'sc' + fromIso.replace(/-/g, ''), amount: parseFloat(amount) || 0, from: fromIso });
+  changes.sort((a, b) => a.from < b.from ? -1 : 1);
+  state.settings.salaryChanges = changes;
 }
 
 // True fortnightly bills for an outlier 3rd payday (everything else on P1 is monthly).
@@ -4097,11 +4166,12 @@ function homePeriodMetrics(key) {
   });
 }
 
-function homePartnerPeriodIncome(period, salary) {
+function homePartnerPeriodIncome(period, settings) {
   // Partner ledgers (esp. Eric) often store salary in settings, not per-period income rows
   const fromRows = (period.income || []).reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
   if (fromRows > 0) return fromRows;
-  return parseFloat(salary) || 0;
+  if (settings && typeof settings === 'object') return salaryForPeriod(period, settings);
+  return parseFloat(settings) || 0;
 }
 
 function homeHouseholdMetrics(key) {
@@ -4123,7 +4193,7 @@ function homeHouseholdMetrics(key) {
     allPeriods: true,
     label: 'this month',
     monthTitle,
-    incomeForPeriod: (p) => homePartnerPeriodIncome(p, homeOtherBudget.settings?.salary)
+    incomeForPeriod: (p) => homePartnerPeriodIncome(p, homeOtherBudget.settings)
   });
   // Household heroes use calendar-month totals for both sides so fortnight vs month framing aligns
   const mineMonth = homeMetricsFromPeriods(state.months[key]?.periods, {
@@ -4322,7 +4392,7 @@ function homeCategoryBreakdown(key, scope) {
     }));
 }
 
-function homeMonthStatsFromLedger(monthsObj, key, salarySetting) {
+function homeMonthStatsFromLedger(monthsObj, key, settings) {
   const m = monthsObj?.[key];
   if (!m) return null;
   let totalSpend = 0, totalSavings = 0, totalIncome = 0;
@@ -4333,7 +4403,7 @@ function homeMonthStatsFromLedger(monthsObj, key, salarySetting) {
       : (p.savings ? [{ amount: p.savings }] : []);
     totalSavings += goals.reduce((s, g) => s + (parseFloat(g.amount) || 0), 0);
     const rowInc = (p.income || []).reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
-    totalIncome += rowInc > 0 ? rowInc : (parseFloat(salarySetting) || 0);
+    totalIncome += rowInc > 0 ? rowInc : salaryForPeriod(p, settings);
   });
   return {
     totalSpend,
@@ -4360,7 +4430,7 @@ function homeTrendSeries(scope) {
     let totInc = mine.salary;
     let totSafe = mine.totalAllowance;
     if (scope === 'household' && homeOtherBudget?.months) {
-      const other = homeMonthStatsFromLedger(homeOtherBudget.months, k, homeOtherBudget.settings?.salary);
+      const other = homeMonthStatsFromLedger(homeOtherBudget.months, k, homeOtherBudget.settings);
       if (other) {
         totSpend += other.totalSpend;
         totSav += other.totalSavings;
@@ -4924,28 +4994,167 @@ function handleNextMonth() {
 
 function saveSettings() {
   if (!isAdmin()) return;
-  state.settings.salary = parseFloat(document.getElementById('salaryInput').value)||0;
+  if (!state.settings) state.settings = { salary: 0 };
+  const rawAmount = document.getElementById('salaryInput').value;
+  if (rawAmount === '' || rawAmount == null) {
+    showToast('Enter a salary amount');
+    return;
+  }
+  const amount = parseFloat(rawAmount);
+  if (!Number.isFinite(amount)) return;
+  const from = document.getElementById('salaryStartInput')?.value || '';
+  if (from) {
+    upsertSalaryChange(amount, from);
+    const when = parseIsoDate(from);
+    showToast(`✓ $${amount.toFixed(2)} starts ${when ? formatPeriodDate(when) : from}`);
+  } else if (Math.abs(amount - baselineSalary(state.settings)) < 0.001) {
+    showToast('Salary is unchanged');
+    fillSalaryForm();
+    return;
+  } else {
+    state.settings.salary = amount;
+    const first = salaryChangesOf(state.settings)[0];
+    const when = first ? parseIsoDate(first.from) : null;
+    showToast(when
+      ? `✓ Earlier salary saved for pay dates before ${formatPeriodDate(when)}`
+      : '✓ Salary saved');
+  }
   save();
-  showToast('✓ Salary saved!');
+  const startInput = document.getElementById('salaryStartInput');
+  if (startInput) startInput.value = '';
+  fillSalaryForm();
+}
+
+function fillSalaryForm() {
+  const hint = document.getElementById('salaryHint');
+  if (hint) {
+    hint.textContent = isEric()
+      ? 'Monthly take-home used before the first start date.'
+      : 'Fortnightly take-home used before the first start date.';
+  }
+  const base = baselineSalary(state.settings);
+  const si = document.getElementById('salaryInput');
+  if (si && document.activeElement !== si) si.value = base.toFixed(2);
+  const note = document.getElementById('salaryInEffect');
+  if (note) {
+    const effect = salaryOnDate(new Date(), state.settings);
+    if (Math.abs(effect - base) < 0.001) {
+      note.hidden = true;
+      note.textContent = '';
+    } else {
+      note.hidden = false;
+      note.textContent = `In effect today: $${effect.toFixed(2)}`;
+    }
+  }
+  renderSalaryChanges();
+}
+
+function renderSalaryChanges() {
+  const el = document.getElementById('salary-change-list');
+  if (!el) return;
+  const rows = salaryChangesOf(state.settings);
+  if (!rows.length) {
+    el.innerHTML = '';
+    return;
+  }
+  const today = isoFromDate(new Date());
+  const canEdit = isAdmin();
+  el.innerHTML = `<div class="settings-row-label salary-change-heading">Salary changes</div>` +
+    rows.map(row => {
+      const when = formatPeriodDate(parseIsoDate(row.from));
+      const tag = row.from > today ? 'Upcoming' : 'From';
+      return `<div class="settings-account-row">
+        <span class="settings-account-name">${tag} ${esc(when)} · $${row.amount.toFixed(2)}</span>
+        ${canEdit ? `<button type="button" class="settings-account-del" onclick="removeSalaryChange('${row.id}')" aria-label="Remove salary change from ${esc(when)}">✕</button>` : ''}
+      </div>`;
+    }).join('');
+}
+
+function removeSalaryChange(id) {
+  if (!isAdmin()) return;
+  if (!state.settings) return;
+  state.settings.salaryChanges = salaryChangesOf(state.settings).filter(row => row.id !== id);
+  save();
+  fillSalaryForm();
+  showToast('✓ Salary change removed');
 }
 
 function getPeriod(key,pi) { return state.months[key]?.periods[pi]; }
 function getBill(key,pi,id) { return getPeriod(key,pi)?.bills.find(b=>b.id===id); }
 
-function updateSalaryInline(key, val) {
-  state.settings.salary = parseFloat(val) || 0;
-  (state.months[key]?.periods || []).forEach((_, i) => refreshChip(key, i));
+function previewSalaryChange(key, pi) {
+  const card = document.querySelector(`.period-card[data-period="${key}-${pi}"]`);
+  const rawStr = card?.querySelector('.salary-inline-input')?.value;
+  const raw = parseFloat(rawStr);
+  if (rawStr === '' || rawStr == null || !Number.isFinite(raw)) {
+    syncMonthSalaryRows(key);
+    return;
+  }
+  const amt = raw;
+  const from = card?.querySelector('.salary-start-input')?.value || periodDateIso(getPeriod(key, pi));
+  (state.months[key]?.periods || []).forEach((period, i) => {
+    const iso = periodDateIso(period);
+    const applies = !!(from && iso && iso >= from);
+    refreshChip(key, i, applies ? amt : null);
+    const amtEl = document.querySelector(`.period-card[data-period="${key}-${i}"] .ledger-salary .ledger-amt`);
+    if (amtEl) amtEl.textContent = '$' + (applies ? amt : salaryForPeriod(period)).toFixed(2);
+  });
 }
-function updateSalaryInlineSave(key, val) {
-  state.settings.salary = parseFloat(val) || 0;
+
+function commitSalaryFromPeriod(key, pi) {
+  if (!isAdmin()) return;
+  const period = getPeriod(key, pi);
+  if (!period) return;
+  const card = document.querySelector(`.period-card[data-period="${key}-${pi}"]`);
+  const rawStr = card?.querySelector('.salary-inline-input')?.value;
+  if (rawStr === '' || rawStr == null) return;
+  const amt = parseFloat(rawStr);
+  if (!Number.isFinite(amt)) return;
+  const from = card?.querySelector('.salary-start-input')?.value || periodDateIso(period);
+  if (!from) return;
+  const periodIso = periodDateIso(period);
+  const changes = salaryChangesOf(state.settings);
+  const ownsPayDate = changes.some(row => row.from === periodIso);
+  const moving = ownsPayDate && from !== periodIso;
+  if (!moving) {
+    const existing = changes.find(row => row.from === from);
+    if (existing && Math.abs(existing.amount - amt) < 0.001) return;
+    if (!existing && Math.abs(salaryOnDate(from, state.settings) - amt) < 0.001) return;
+  }
+  if (moving) {
+    state.settings.salaryChanges = changes.filter(row => row.from !== periodIso);
+  }
+  upsertSalaryChange(amt, from);
   save();
-  (state.months[key]?.periods || []).forEach((_, i) => refreshChip(key, i));
+  syncMonthSalaryRows(key);
+  const when = parseIsoDate(from);
+  showToast(`✓ $${amt.toFixed(2)} from ${when ? formatPeriodDate(when) : from}`);
+}
+
+function syncMonthSalaryRows(key) {
+  const periods = state.months[key]?.periods || [];
+  periods.forEach((period, pi) => {
+    refreshChip(key, pi);
+    const card = document.querySelector(`.period-card[data-period="${key}-${pi}"]`);
+    if (!card) return;
+    const amt = salaryForPeriod(period);
+    const amtEl = card.querySelector('.ledger-salary .ledger-amt');
+    if (amtEl) amtEl.textContent = '$' + amt.toFixed(2);
+    const input = card.querySelector('.salary-inline-input');
+    if (input && document.activeElement !== input) input.value = amt.toFixed(2);
+    const dateInput = card.querySelector('.salary-start-input');
+    if (dateInput) dateInput.value = periodDateIso(period) || '';
+    const fromEl = card.querySelector('.ledger-salary-from');
+    if (fromEl) fromEl.textContent = salaryFromLabel(period, state.settings, previousPayPeriod(key, pi));
+  });
+  renderSalaryChanges();
 }
 
 // Update just the Safe to Spend chip and Money Out total without re-rendering the whole card.
-function refreshChip(key, pi) {
+function refreshChip(key, pi, salaryOverride) {
   const period = getPeriod(key, pi); if (!period) return;
-  const totalIncome  = getPeriodIncome(period);
+  const extra = (period.income || []).reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
+  const totalIncome = salaryOverride == null ? getPeriodIncome(period) : (salaryOverride + extra);
   const savingsGoals = getSavingsGoals(period);
   const totalSavings = savingsGoals.reduce((s,g)=>s+(parseFloat(g.amount)||0), 0);
   const subtotal     = period.bills.reduce((s,b)=>s+(parseFloat(b.amount)||0), 0);
@@ -4953,8 +5162,11 @@ function refreshChip(key, pi) {
   const chip = document.querySelector(`[data-chip="${key}-${pi}"]`);
   if (chip) {
     chip.textContent = '$' + allowance.toFixed(2);
-    chip.parentElement.className = allowance < 0 ? 'safe-to-spend-chip negative' : 'safe-to-spend-chip';
+    chip.parentElement.classList.toggle('is-negative', allowance < 0);
   }
+  const card = chip?.closest('.period-card');
+  const inTotal = card?.querySelector('.section-toggle.is-in .section-toggle-amt');
+  if (inTotal) inTotal.textContent = '$' + totalIncome.toFixed(2);
   const outTotal = document.querySelector(`[data-out-total="${key}-${pi}"]`);
   if (outTotal) outTotal.textContent = '$' + (subtotal + totalSavings).toFixed(2);
 }
@@ -5258,8 +5470,8 @@ function syncMonthlyPeriodChrome() {
 }
 function renderMonthView(key) { if(mKey(curYear,curMonth)===key)render(); }
 
-function getPeriodIncome(period) {
-  const salary = state.settings.salary || 0;
+function getPeriodIncome(period, settings) {
+  const salary = salaryForPeriod(period, settings || state.settings);
   const extra = (period.income || []).reduce((s,i)=>s+(parseFloat(i.amount)||0),0);
   return salary + extra;
 }
@@ -5399,21 +5611,31 @@ function buildPeriodCard(key, period, pi, canEdit) {
   incomeBody.id = incomeSectionId;
   if (!moneyInOpen) incomeBody.setAttribute('hidden', '');
 
-  // Salary row (mock ledger look)
-  const salaryAmt = state.settings.salary || 0;
+  // Salary row (mock ledger look). Amount is the rate in effect on this pay date.
+  const salaryAmt = salaryForPeriod(period);
+  const salaryFrom = salaryFromLabel(period, state.settings, previousPayPeriod(key, pi));
+  const salaryStart = periodDateIso(period);
+  const salaryCadence = isEric() ? 'monthly' : 'fortnightly';
   const salaryRow = document.createElement('div');
   salaryRow.className = 'ledger-row ledger-salary';
   salaryRow.innerHTML = `
     <span class="ledger-handle row-handle is-spacer" aria-hidden="true"></span>
     <div class="bill-check" aria-hidden="true"></div>
-    <div class="ledger-main"><div class="ledger-name">Salary (fortnightly)</div></div>
+    <div class="ledger-main">
+      <div class="ledger-name">Salary (${salaryCadence})</div>
+      <div class="ledger-salary-from">${esc(salaryFrom)}</div>
+    </div>
     <div class="ledger-payto-tag is-empty" aria-hidden="true"></div>
     <div class="ledger-amt">$${salaryAmt.toFixed(2)}</div>
     <span></span>
     <div class="ledger-detail">
       ${canEdit ? `<div class="ledger-edit-fields">
         <input class="salary-inline-input bill-amount-input" type="number" step="0.01" value="${salaryAmt.toFixed(2)}"
-          onchange="updateSalaryInlineSave('${key}',this.value)" oninput="updateSalaryInline('${key}',this.value)" title="Edit default salary">
+          oninput="previewSalaryChange('${key}',${pi})" onchange="commitSalaryFromPeriod('${key}',${pi})" title="Salary from this pay date">
+        <label class="salary-start-label">Starts
+          <input class="salary-start-input" type="date" value="${salaryStart}"
+            onchange="commitSalaryFromPeriod('${key}',${pi})" title="First pay date for this amount">
+        </label>
       </div>` : ''}
     </div>`;
     if (canEdit) {
@@ -5429,7 +5651,7 @@ function buildPeriodCard(key, period, pi, canEdit) {
   extraDiv.setAttribute('data-income', `${key}-${pi}`);
   extraIncome.forEach(item => {
     const row = document.createElement('div');
-    row.className = 'ledger-row';
+    row.className = 'ledger-row ledger-income';
     const amt = parseFloat(item.amount||0);
     row.innerHTML = `
       <span class="ledger-handle row-handle is-spacer" aria-hidden="true"></span>
@@ -5824,7 +6046,6 @@ async function renderHouseholdSummary() {
     otherData = snap.val() || {};
   } catch(e) { otherData = {}; }
   const otherMonths = otherData.months || {};
-  const otherSalary = parseFloat(otherData.settings?.salary || 0);
 
   const myKeys   = Object.keys(state.months).sort();
   // Only include months where BOTH users have data so half-data months don't skew the charts
@@ -5845,9 +6066,7 @@ async function renderHouseholdSummary() {
         const gs = p.savingsGoals?.length ? p.savingsGoals : (p.savings ? [{amount:p.savings}] : []);
         othSav   += gs.reduce((s,g)=>s+(parseFloat(g.amount)||0),0);
       });
-      // otherSalary is per-period; multiply by period count for correct monthly income
-      const pCount = otherM.periods.length || 1;
-      othInc = otherSalary * pCount;
+      othInc = monthSalaryTotal(otherM.periods, otherData.settings);
     }
     const totSpend   = myS.totalSpend + othSpend;
     const totSavings = myS.totalSavings + othSav;
@@ -6005,8 +6224,7 @@ async function renderInsights() {
   const subBills=recurringBills.filter(b=>subKw.some(k=>b.name.toLowerCase().includes(k)));
   const subTotal=subBills.reduce((s,b)=>s+(parseFloat(b.amount)||0),0);
   if(subTotal>0) insights.push({icon:'📱',title:'Subscriptions',text:`<strong>$${subTotal.toFixed(2)}/pay period</strong> across ${subBills.length} subscriptions: ${subBills.map(b=>b.name).join(', ')}.`});
-  const periodCount = curMonthData.periods.length || 2;
-  const salaryTotal = (state.settings.salary || 0) * periodCount;
+  const salaryTotal = monthSalaryTotal(curMonthData.periods, state.settings);
   const savingsRate=salaryTotal>0?(curStats.totalSavings/salaryTotal)*100:0;
   insights.push({icon:'💰',title:'Savings rate',text:`Saving <strong>${savingsRate.toFixed(1)}%</strong> of monthly income — <strong>$${curStats.totalSavings.toFixed(0)}</strong> of <strong>$${salaryTotal.toFixed(0)}</strong>.`});
   if(yearSavings>0) insights.push({icon:'🎯',title:`${dy} savings total`,text:`You've put away <strong>$${yearSavings.toFixed(0)}</strong> across ${yearKeys.length} month${yearKeys.length!==1?'s':''} in ${dy}.`});
@@ -6031,8 +6249,6 @@ async function renderInsights() {
   const otherMonths = otherData.months || {};
   const otherKey = otherMonths[displayKey] ? displayKey : Object.keys(otherMonths).sort().pop();
   const otherPeriods = otherKey ? (otherMonths[otherKey]?.periods || []) : [];
-  const otherSalary = otherData.settings?.salary || 0;
-
   const mePeriods  = curMonthData.periods;
   const meRecurring   = mePeriods.flatMap(p => p.bills.filter(b => b.recurring));
   const themRecurring = otherPeriods.flatMap(p => p.bills.filter(b => b.recurring));
@@ -6081,9 +6297,8 @@ async function renderInsights() {
   };
   const livingBills = sharedBills.filter(b => !isExcluded(b.name));
   const livingTotal = livingBills.reduce((s, b) => s + b.me + b.them, 0);
-  const mySalary = isEric() ? (state.settings?.salary||0) : (state.settings?.salary||0) * mePeriods.length;
-  // otherSalary is stored per-period; multiply by their period count for the correct monthly total
-  const otherMonthlyIncome = (otherSalary || 0) * (otherPeriods.length || 1);
+  const mySalary = monthSalaryTotal(mePeriods, state.settings);
+  const otherMonthlyIncome = monthSalaryTotal(otherPeriods, otherData.settings);
   const householdIncome = mySalary + otherMonthlyIncome;
 
   const hInsights = [];
@@ -7374,6 +7589,7 @@ function updateSelBadge() {
   const sum = selectedRows.reduce((t,r)=>t+r.amount,0);
   const sumLabel = '$' + sum.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const recur = selectionRecurringState();
+  const paid = selectionPaidState();
   const totalVisible = ledgerVisibleBillRows().length;
   const allSelected = totalVisible > 0 && selectedRows.length >= totalVisible;
   badge.hidden = false;
@@ -7394,7 +7610,7 @@ function updateSelBadge() {
 
   const actions = selectedRows.length
     ? `<div class="action-dock-actions action-dock-actions--5">` +
-        `<button type="button" onclick="openModalMarkAs()"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span>Paid</button>` +
+        `<button type="button" onclick="ctxTogglePaid(${paid.next})" title="Mark as ${paid.label}"><span class="material-symbols-outlined" aria-hidden="true">${paid.icon}</span>${paid.label}</button>` +
         `<button type="button" onclick="openModalMoveTo()"><span class="material-symbols-outlined" aria-hidden="true">drive_file_move</span>Move</button>` +
         `<button type="button" onclick="openModalCalculate()"><span class="material-symbols-outlined" aria-hidden="true">calculate</span>Calculate</button>` +
         `<button type="button" onclick="ctxToggleRecurring(${recur.next})" title="Tap to switch to ${recur.next ? 'Recurring' : 'One-off'}"><span class="material-symbols-outlined" aria-hidden="true">${recur.icon}</span>${recur.label}</button>` +
@@ -7671,35 +7887,26 @@ function confirmRecurrence() {
   showToast(`✓ ${n} row${n!==1?'s':''} set to ${_selectedRecur?'Recurring':'One-off'}`);
 }
 
-// ─── Mark As modal ───
-let _selectedMarkAs = null;
+// ─── Paid toggle (dock button) ───
+/** Dock shows the action a tap performs: Paid when anything is unpaid, Not paid when all are paid. */
+function selectionPaidState() {
+  const flags = selectedRows.map((r) => !!getBill(r.key, r.pi, r.billId)?.done);
+  if (flags.length && flags.every(Boolean)) return { icon: 'remove_done', label: 'Not paid', next: false };
+  return { icon: 'check_circle', label: 'Paid', next: true };
+}
 
-function openModalMarkAs() {
+function ctxTogglePaid(next) {
   if (!selectedRows.length) return;
-  _selectedMarkAs = null;
-  document.getElementById('markas-sel-count').textContent = `${selectedRows.length} row${selectedRows.length!==1?'s':''}`;
-  document.getElementById('markas-opt-done').classList.remove('selected');
-  document.getElementById('markas-opt-undone').classList.remove('selected');
-  openModal('modal-markas');
-}
-
-function selectMarkAsOpt(val) {
-  _selectedMarkAs = val;
-  document.getElementById('markas-opt-done').classList.toggle('selected', val === true);
-  document.getElementById('markas-opt-undone').classList.toggle('selected', val === false);
-}
-
-function confirmMarkAs() {
-  if (_selectedMarkAs === null) { showToast('⚠ Please select an option'); return; }
   const n = selectedRows.length;
-  selectedRows.forEach(r => {
-    const bill = getBill(r.key, r.pi, r.billId);
-    if (bill) bill.done = _selectedMarkAs;
-  });
+  const setTo = !!next;
+  const targets = selectedRows.map((r) => ({ key: r.key, pi: r.pi, billId: r.billId }));
   clearSelection();
-  save(); render();
-  closeModal('modal-markas');
-  showToast(`✓ ${n} row${n!==1?'s':''} marked as ${_selectedMarkAs?'Paid':'Unpaid'}`);
+  // toggleDone also keeps any linked payable in step
+  targets.forEach((t) => {
+    const bill = getBill(t.key, t.pi, t.billId);
+    if (bill && !!bill.done !== setTo) toggleDone(t.key, t.pi, t.billId, setTo);
+  });
+  showToast(`✓ ${n} row${n!==1?'s':''} marked as ${setTo ? 'Paid' : 'Not paid'}`);
 }
 
 // ─── Move To modal ───
@@ -8771,8 +8978,7 @@ function init() {
   const now = new Date();
   curYear = now.getFullYear(); curMonth = now.getMonth();
   if (!hadData) createMonth(curYear, curMonth, true);
-  const si = document.getElementById('salaryInput');
-  if (si) si.value = state.settings?.salary || 4524.58;
+  fillSalaryForm();
   pLoad();
   pMaybeSeedElly();
   updatePayablesBadge();

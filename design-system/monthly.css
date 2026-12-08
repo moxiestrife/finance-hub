@@ -335,7 +335,10 @@
 #tab-monthly #periodsGrid[data-period-count="3"] .ledger-payto-tag.is-empty { display: none; }
 #tab-monthly #periodsGrid[data-period-count="3"] .ledger-amt { grid-area: amt; align-self: center; }
 #tab-monthly #periodsGrid[data-period-count="3"] .ledger-more { grid-area: more; align-self: center; }
-#tab-monthly #periodsGrid[data-period-count="3"] .ledger-detail { grid-column: 1 / -1; grid-area: unset; }
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-detail {
+  grid-area: auto;
+  grid-column: 1 / -1;
+}
 #tab-monthly #periodsGrid[data-period-count="3"] .bill-list-header {
   grid-template-columns: 22px 22px minmax(0, 1fr) auto 28px;
 }
@@ -496,6 +499,70 @@
   background: var(--primary-container);
   color: var(--on-primary-container);
 }
+/* Expanded edit line: the row grid must not shrink these to a few pixels */
+#tab-monthly .ledger-edit-fields .bill-name-input,
+#tab-monthly .ledger-edit-fields .bill-amount-input,
+#tab-monthly .ledger-edit-fields .payto-select {
+  width: auto;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  user-select: text;
+}
+#tab-monthly .ledger-edit-fields .bill-name-input {
+  flex: 1 1 120px;
+  min-width: 96px;
+}
+#tab-monthly .ledger-edit-fields .bill-amount-input {
+  flex: 0 0 88px;
+  width: 88px;
+  min-width: 72px;
+}
+#tab-monthly .ledger-edit-fields .payto-select {
+  flex: 1 1 100px;
+  min-width: 88px;
+}
+/* Edit fields sit on the row once the closed-row labels are hidden */
+#tab-monthly .ledger-row.bill-row.is-expanded,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.bill-row.is-expanded,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.bill-row.is-expanded:has(.ledger-payto-tag) {
+  grid-template-columns: 22px minmax(0, 1.4fr) 92px minmax(72px, 1fr);
+  grid-template-areas: "handle name amount payto";
+  grid-template-rows: auto;
+  align-items: center;
+}
+#tab-monthly .ledger-row.bill-row.is-expanded .ledger-handle {
+  grid-area: handle;
+}
+#tab-monthly .ledger-row.bill-row.is-expanded .ledger-main,
+#tab-monthly .ledger-row.bill-row.is-expanded .ledger-amt,
+#tab-monthly .ledger-row.bill-row.is-expanded .ledger-more,
+#tab-monthly .ledger-row.bill-row.is-expanded .ledger-payto-tag,
+#tab-monthly .ledger-row.bill-row.is-expanded .bill-check {
+  display: none;
+}
+#tab-monthly .ledger-row.bill-row.is-expanded .ledger-detail,
+#tab-monthly .ledger-row.bill-row.is-expanded .ledger-edit-fields {
+  display: contents;
+}
+#tab-monthly .ledger-row.bill-row.is-expanded .bill-name-input {
+  grid-area: name;
+  width: 100%;
+  min-width: 0;
+  flex: none;
+}
+#tab-monthly .ledger-row.bill-row.is-expanded .bill-amount-input {
+  grid-area: amount;
+  width: 100%;
+  min-width: 0;
+  flex: none;
+}
+#tab-monthly .ledger-row.bill-row.is-expanded .payto-select {
+  grid-area: payto;
+  width: 100%;
+  min-width: 0;
+  flex: none;
+}
 
 #tab-monthly .payto-select {
   border: none;
@@ -600,6 +667,129 @@
 }
 #tab-monthly .salary-inline-input:focus {
   background: color-mix(in srgb, var(--hero-safe) 12%, transparent);
+}
+#tab-monthly .salary-start-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--on-surface-variant);
+}
+#tab-monthly .salary-start-input {
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--on-surface);
+  background: var(--surface-container-lowest);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  min-height: 34px;
+}
+#tab-monthly .ledger-salary-from {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--on-surface-variant);
+}
+#tab-monthly .ledger-salary-from:empty {
+  display: none;
+}
+/* Money in edit rows share one column set so Salary and extra income line up. */
+#tab-monthly {
+  --edit-name-col: minmax(0, 11rem);
+  --edit-amt-col: 108px;
+}
+/* Money in edits on the same row. A second line leaves a blank row once the label is hidden. */
+#tab-monthly .ledger-row.ledger-salary.is-expanded,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.ledger-salary.is-expanded,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.ledger-salary.is-expanded:has(.ledger-payto-tag) {
+  grid-template-columns: 22px var(--edit-name-col) var(--edit-amt-col) max-content 1fr;
+  grid-template-areas: "handle name amount starts .";
+  grid-template-rows: auto;
+  align-items: center;
+}
+#tab-monthly .ledger-row.ledger-salary.is-expanded .ledger-handle,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.ledger-salary.is-expanded .ledger-handle {
+  grid-area: handle;
+}
+#tab-monthly .ledger-row.ledger-salary.is-expanded .ledger-main,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.ledger-salary.is-expanded .ledger-main {
+  grid-area: name;
+  min-width: 0;
+}
+#tab-monthly .ledger-row.ledger-salary.is-expanded .ledger-name {
+  display: block;
+}
+#tab-monthly .ledger-row.ledger-salary.is-expanded .ledger-salary-from,
+#tab-monthly .ledger-row.ledger-salary.is-expanded .bill-check,
+#tab-monthly .ledger-row.ledger-salary.is-expanded .ledger-payto-tag,
+#tab-monthly .ledger-row.ledger-salary.is-expanded .ledger-amt,
+#tab-monthly .ledger-row.ledger-salary.is-expanded > span:not(.ledger-handle) {
+  display: none;
+}
+#tab-monthly .ledger-row.ledger-salary.is-expanded .ledger-detail,
+#tab-monthly .ledger-row.ledger-salary.is-expanded .ledger-edit-fields {
+  display: contents;
+}
+#tab-monthly .ledger-row.ledger-salary.is-expanded .salary-inline-input,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.ledger-salary.is-expanded .salary-inline-input {
+  grid-area: amount;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  border-radius: 8px;
+  min-height: 34px;
+  user-select: text;
+}
+#tab-monthly .ledger-row.ledger-salary.is-expanded .salary-start-label,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.ledger-salary.is-expanded .salary-start-label {
+  grid-area: starts;
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+}
+#tab-monthly .ledger-row.ledger-income.is-expanded,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.ledger-income.is-expanded,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.ledger-income.is-expanded:has(.ledger-payto-tag) {
+  grid-template-columns: 22px var(--edit-name-col) var(--edit-amt-col) 36px 1fr;
+  grid-template-areas: "handle name amount recur .";
+  grid-template-rows: auto;
+  align-items: center;
+}
+#tab-monthly .ledger-row.ledger-income.is-expanded .ledger-handle {
+  grid-area: handle;
+}
+#tab-monthly .ledger-row.ledger-income.is-expanded .ledger-main,
+#tab-monthly .ledger-row.ledger-income.is-expanded .bill-check,
+#tab-monthly .ledger-row.ledger-income.is-expanded .ledger-payto-tag,
+#tab-monthly .ledger-row.ledger-income.is-expanded .ledger-amt,
+#tab-monthly .ledger-row.ledger-income.is-expanded .ledger-more {
+  display: none;
+}
+#tab-monthly .ledger-row.ledger-income.is-expanded .ledger-detail,
+#tab-monthly .ledger-row.ledger-income.is-expanded .ledger-edit-fields {
+  display: contents;
+}
+#tab-monthly .ledger-row.ledger-income.is-expanded .bill-name-input,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.ledger-income.is-expanded .bill-name-input {
+  grid-area: name;
+  width: 100%;
+  min-width: 0;
+}
+#tab-monthly .ledger-row.ledger-income.is-expanded .bill-amount-input,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.ledger-income.is-expanded .bill-amount-input {
+  grid-area: amount;
+  width: 100%;
+  min-width: 0;
+}
+#tab-monthly .ledger-row.ledger-income.is-expanded .ledger-recur,
+#tab-monthly #periodsGrid[data-period-count="3"] .ledger-row.ledger-income.is-expanded .ledger-recur {
+  display: grid;
+  grid-area: recur;
 }
 
 #tab-monthly .add-row {
@@ -806,8 +996,26 @@
   #tab-monthly .ledger-row .ledger-amt { grid-area: amt; align-self: center; }
   #tab-monthly .ledger-row .ledger-more { grid-area: more; align-self: center; }
   #tab-monthly .ledger-row .ledger-detail {
+    grid-area: auto;
     grid-column: 1 / -1;
-    grid-area: unset;
+  }
+  #tab-monthly .ledger-row.bill-row.is-expanded,
+  #tab-monthly .ledger-row.bill-row.is-expanded:has(.ledger-payto-tag) {
+    grid-template-columns: 22px minmax(0, 1.4fr) 92px minmax(72px, 1fr);
+    grid-template-areas: "handle name amount payto";
+    grid-template-rows: auto;
+  }
+  #tab-monthly .ledger-row.ledger-salary.is-expanded,
+  #tab-monthly .ledger-row.ledger-salary.is-expanded:has(.ledger-payto-tag) {
+    grid-template-columns: 22px minmax(0, 1fr) 96px max-content;
+    grid-template-areas: "handle name amount starts";
+    grid-template-rows: auto;
+  }
+  #tab-monthly .ledger-row.ledger-income.is-expanded,
+  #tab-monthly .ledger-row.ledger-income.is-expanded:has(.ledger-payto-tag) {
+    grid-template-columns: 22px minmax(0, 1fr) 96px 36px;
+    grid-template-areas: "handle name amount recur";
+    grid-template-rows: auto;
   }
 
   #tab-monthly .del-btn {

@@ -550,6 +550,24 @@ body.authed .action-dock[hidden] {
   display: flex;
   justify-content: flex-end;
 }
+#settings-salary-card .settings-field {
+  align-items: flex-start;
+}
+#settings-salary-card #salaryInEffect {
+  margin: 0 0 10px;
+}
+#settings-salary-card .settings-field > span {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+#tab-settings .salary-change-list {
+  margin-top: 12px;
+}
+#tab-settings .salary-change-heading {
+  margin: 4px 0 2px;
+}
 #tab-settings .settings-inline-form {
   display: flex;
   gap: 8px;
