@@ -3413,7 +3413,8 @@ function cycleSort(periodKey, col) {
 }
 
 /** Default sort = custom Account (pay-to) order, then amount high→low. */
-function periodSortLabel(sortSt) {
+function periodSortLabel(sortSt, manual) {
+  if (!sortSt && manual) return 'Custom order';
   if (!sortSt) return 'Account';
   if (sortSt.col === 'name') return sortSt.dir === 1 ? 'Name A–Z' : 'Name Z–A';
   if (sortSt.col === 'payTo') return sortSt.dir === 1 ? 'Account order' : 'Account reversed';
@@ -3421,14 +3422,25 @@ function periodSortLabel(sortSt) {
   return 'Account';
 }
 
+function periodFromSortKey(periodKey) {
+  const cut = periodKey.lastIndexOf('-');
+  return getPeriod(periodKey.slice(0, cut), Number(periodKey.slice(cut + 1)));
+}
+
 function setPeriodSort(periodKey, col, dir) {
-  if (!col || col === 'default') delete cardSortState[periodKey];
-  else cardSortState[periodKey] = { col, dir: dir === -1 ? -1 : 1 };
+  if (!col || col === 'default') {
+    delete cardSortState[periodKey];
+    const period = periodFromSortKey(periodKey);
+    if (period) period.billOrderManual = false;
+    save();
+  } else {
+    cardSortState[periodKey] = { col, dir: dir === -1 ? -1 : 1 };
+  }
   render();
 }
 
-function buildPeriodSortChip(periodSortKey, sortSt) {
-  const label = periodSortLabel(sortSt);
+function buildPeriodSortChip(periodSortKey, sortSt, manual) {
+  const label = periodSortLabel(sortSt, manual);
   const opts = [
     { col: 'default', dir: 1, label: 'Account (default)' },
     { col: 'name', dir: 1, label: 'Name A–Z' },
@@ -3439,7 +3451,7 @@ function buildPeriodSortChip(periodSortKey, sortSt) {
     { col: 'amount', dir: -1, label: 'Amount high → low' }
   ];
   const items = opts.map((o) => {
-    const on = (!sortSt && o.col === 'default') ||
+    const on = (!sortSt && !manual && o.col === 'default') ||
       (sortSt && sortSt.col === o.col && sortSt.dir === o.dir);
     return `<button type="button" class="period-sort-option${on ? ' is-active' : ''}" role="option"` +
       ` aria-selected="${on ? 'true' : 'false'}"` +
@@ -3711,7 +3723,7 @@ function buildEllyPeriodsFromPrev(prev, y, m) {
   const newDates = nextDatesFromPrev(prev.periods, y, m);
   const copyBills   = bills  => (bills  ||[]).filter(b=>b.recurring).map(b=>({...b, id:newId(), done:false}));
   const copyIncome  = income => (income ||[]).filter(i=>i.recurring).map(i=>({...i, id:newId()}));
-  const copySavings = p => getSavingsGoals(p).filter(g=>g.recurring).map(g=>({...g, id:newId(), done:false}));
+  const copySavings = p => copySavingsGoals(p);
   const regularSources = (prev.periods || []).slice(0, 2);
 
   return newDates.map((date, pi) => {
@@ -3779,16 +3791,23 @@ function seedBills(arr) {
   return arr.map(b => ({ id: newId(), name: b.name, amount: b.amount, payTo: b.payTo||'', recurring: b.recurring!==false, done: false }));
 }
 function defaultSavingsGoals() {
-  return [{ id: newId(), name: 'General Savings', amount: 0, payTo: '', recurring: true, done: false }];
+  return [{ id: newId(), name: 'General Savings', amount: 0, payTo: '', recurring: true, done: false, general: true }];
 }
 function getSavingsGoals(period) {
   // backwards-compat: migrate old scalar 'savings' to savingsGoals array
   if (!period.savingsGoals || !period.savingsGoals.length) {
     const amt = parseFloat(period.savings) || 0;
-    period.savingsGoals = [{ id: newId(), name: 'General Savings', amount: amt, payTo: '', recurring: true, done: false }];
+    period.savingsGoals = [{ id: newId(), name: 'General Savings', amount: amt, payTo: '', recurring: true, done: false, general: true }];
     delete period.savings;
   }
+  if (!period.savingsGoals.some(g => g.general)) period.savingsGoals[0].general = true;
+  period.savingsGoals.forEach(g => { if (g.general) g.recurring = true; });
   return period.savingsGoals;
+}
+function copySavingsGoals(period) {
+  return getSavingsGoals(period)
+    .filter(g => g.recurring || g.general)
+    .map(g => ({ ...g, id: newId(), done: false, recurring: g.general ? true : !!g.recurring }));
 }
 function createMonth(y, m, withSeed=false) {
   const key = mKey(y, m);
@@ -3829,7 +3848,7 @@ function createMonthFromLastRecurring(y, m) {
   if (isEric()) {
     const copyBills   = bills  => (bills  ||[]).filter(b=>b.recurring).map(b=>({...b, id:newId(), done:false}));
     const copyIncome  = income => (income ||[]).filter(i=>i.recurring).map(i=>({...i, id:newId()}));
-    const copySavings = p => getSavingsGoals(p).filter(g=>g.recurring).map(g=>({...g, id:newId(), done:false}));
+    const copySavings = p => copySavingsGoals(p);
     const p0 = prev.periods[0] || {};
     state.months[key] = { periods: [{
       date:         `16 ${MONTHS[m].slice(0,3)} ${y}`,
@@ -4969,7 +4988,7 @@ function handleNextMonth() {
   if (!cur) { showToast('No data in current month'); return; }
   const copyBills   = bills  => (bills  ||[]).filter(b=>b.recurring).map(b=>({...b, id:newId(), done:false}));
   const copyIncome  = income => (income ||[]).filter(i=>i.recurring).map(i=>({...i, id:newId()}));
-  const copySavings = p => getSavingsGoals(p).filter(g=>g.recurring).map(g=>({...g, id:newId(), done:false}));
+  const copySavings = p => copySavingsGoals(p);
   // Eric: monthly pay cycle — always 16th of the new month, single period
   if (isEric()) {
     const p0 = cur.periods[0] || {};
@@ -5217,10 +5236,33 @@ function addBill(key,pi) {
 }
 
 // ── Drag-to-reorder bills ──
-let _dragKey=null, _dragPi=null, _dragId=null;
+let _dragKey=null, _dragPi=null, _dragId=null, _dragKind='bill';
+
+function dragList(period) {
+  return _dragKind === 'savings' ? getSavingsGoals(period) : period.bills;
+}
+
+/** Move dragId relative to targetId inside list. Downward drops land after the target. */
+function reorderDragList(list, dragId, targetId) {
+  const order = list.slice();
+  const from = order.findIndex(b => b.id === dragId);
+  if (from < 0) return null;
+  const targetBefore = targetId ? order.findIndex(b => b.id === targetId) : order.length;
+  const [moved] = order.splice(from, 1);
+  let to = targetId ? order.findIndex(b => b.id === targetId) : order.length;
+  if (to < 0) to = order.length;
+  else if (from < targetBefore) to += 1;
+  if (targetId) {
+    const target = list.find(b => b.id === targetId);
+    if (target && !!moved.recurring !== !!target.recurring && !moved.general) moved.recurring = !!target.recurring;
+  }
+  order.splice(to, 0, moved);
+  return order;
+}
 
 function billDragStart(e, key, pi, billId) {
   _dragKey=key; _dragPi=pi; _dragId=billId;
+  _dragKind = e.currentTarget.closest('.bill-row')?.dataset.rowKind || 'bill';
   e.dataTransfer.effectAllowed='move';
   const row = e.currentTarget.closest('.bill-row');
   if (row) setTimeout(()=>row.classList.add('dragging'),0);
@@ -5243,18 +5285,35 @@ function billDrop(e, key, pi, billId) {
   const destPeriod = getPeriod(key, pi);
   if (!srcPeriod || !destPeriod) { _dragKey=null; return; }
 
-  const fromIdx = srcPeriod.bills.findIndex(b=>b.id===_dragId);
+  const srcList = dragList(srcPeriod);
+  const fromIdx = srcList.findIndex(b=>b.id===_dragId);
   if (fromIdx < 0) { _dragKey=null; return; }
-  const [moved] = srcPeriod.bills.splice(fromIdx, 1);
 
   if (_dragKey === key && _dragPi === pi) {
-    // Same period — reorder
-    const toIdx = destPeriod.bills.findIndex(b=>b.id===billId);
-    destPeriod.bills.splice(toIdx >= 0 ? toIdx : destPeriod.bills.length, 0, moved);
+    // Reorder the rows as they are shown, then keep that order. Default sort would otherwise undo the drop.
+    const sortSt = cardSortState[`${key}-${pi}`];
+    const sortKey = sortSt ? (sortSt.dir === -1 ? `-${sortSt.col}` : sortSt.col) : (destPeriod.billOrderManual ? 'manual' : 'default');
+    const shown = _dragKind === 'savings' ? srcList.slice() : getSortedBills(srcList, sortKey);
+    const order = reorderDragList(shown, _dragId, billId);
+    if (!order) { _dragKey=null; return; }
+    if (_dragKind === 'savings') destPeriod.savingsGoals = order;
+    else {
+      destPeriod.bills = order;
+      destPeriod.billOrderManual = true;
+      delete cardSortState[`${key}-${pi}`];
+    }
   } else {
-    // Different period — insert before target row (or append if no target)
-    const toIdx = destPeriod.bills.findIndex(b=>b.id===billId);
-    destPeriod.bills.splice(toIdx >= 0 ? toIdx : destPeriod.bills.length, 0, moved);
+    if (_dragKind === 'savings' && srcList[fromIdx].general) {
+      _dragKey=null;
+      showToast('General Savings stays on this pay period');
+      return;
+    }
+    const [moved] = srcList.splice(fromIdx, 1);
+    const destList = dragList(destPeriod);
+    const target = destList.find(b => b.id === billId);
+    if (target) moved.recurring = !!target.recurring;
+    const toIdx = destList.findIndex(b=>b.id===billId);
+    destList.splice(toIdx >= 0 ? toIdx : destList.length, 0, moved);
     showToast(`✓ Moved to pay period ${pi+1}`);
   }
   _dragKey=null; save(); render();
@@ -5274,11 +5333,49 @@ function billListDrop(e, key, pi) {
   const srcPeriod  = getPeriod(_dragKey, _dragPi);
   const destPeriod = getPeriod(key, pi);
   if (!srcPeriod || !destPeriod) { _dragKey=null; return; }
-  if (_dragKey === key && _dragPi === pi) { _dragKey=null; return; } // same period, ignore
-  const fromIdx = srcPeriod.bills.findIndex(b=>b.id===_dragId);
+  const listKind = e.currentTarget.dataset.rowKind === 'savings' ? 'savings' : 'bill';
+  if (_dragKind !== listKind) { _dragKey=null; return; }
+  if (_dragKey === key && _dragPi === pi) {
+    // Dropped on the Recurring or Variable list itself. Match that section so the row stays there.
+    const list = dragList(srcPeriod);
+    const moved = list.find(b => b.id === _dragId);
+    if (!moved) { _dragKey=null; return; }
+    const wantRecurring = e.currentTarget.dataset.billGroup !== 'variable';
+    if (moved.general && !wantRecurring) {
+      _dragKey=null;
+      showToast('General Savings stays recurring');
+      return;
+    }
+    moved.recurring = wantRecurring;
+    const sortSt = cardSortState[`${key}-${pi}`];
+    const sortKey = sortSt ? (sortSt.dir === -1 ? `-${sortSt.col}` : sortSt.col) : (srcPeriod.billOrderManual ? 'manual' : 'default');
+    const shown = _dragKind === 'savings' ? list.slice() : getSortedBills(list, sortKey);
+    const order = shown.filter(b => b.id !== _dragId);
+    let insertAt = wantRecurring ? 0 : order.length;
+    for (let i = order.length - 1; i >= 0; i--) {
+      if (!!order[i].recurring === wantRecurring) { insertAt = i + 1; break; }
+    }
+    order.splice(insertAt, 0, moved);
+    if (_dragKind === 'savings') srcPeriod.savingsGoals = order;
+    else {
+      srcPeriod.bills = order;
+      srcPeriod.billOrderManual = true;
+      delete cardSortState[`${key}-${pi}`];
+    }
+    _dragKey=null; save(); render();
+    return;
+  }
+  const srcList = dragList(srcPeriod);
+  const fromIdx = srcList.findIndex(b=>b.id===_dragId);
   if (fromIdx < 0) { _dragKey=null; return; }
-  const [moved] = srcPeriod.bills.splice(fromIdx, 1);
-  destPeriod.bills.push(moved);
+  if (_dragKind === 'savings' && srcList[fromIdx].general) {
+    _dragKey=null;
+    showToast('General Savings stays on this pay period');
+    return;
+  }
+  const [moved] = srcList.splice(fromIdx, 1);
+  moved.recurring = e.currentTarget.dataset.billGroup !== 'variable';
+  dragList(destPeriod).push(moved);
   showToast(`✓ Moved to pay period ${pi+1}`);
   _dragKey=null; save(); render();
 }
@@ -5304,7 +5401,7 @@ function toggleSavingsDone(key,pi,id,val) {
 function toggleSavingsRecurring(key,pi,id) {
   if (!isAdmin()) return;
   const p=getPeriod(key,pi); if(!p)return;
-  const g=getSavingsGoals(p).find(g=>g.id===id); if(!g)return;
+  const g=getSavingsGoals(p).find(g=>g.id===id); if(!g || g.general)return;
   g.recurring=!g.recurring; save(); renderMonthView(key);
 }
 function addSavingsGoal(key,pi) {
@@ -5319,7 +5416,7 @@ function deleteSavingsGoal(key,pi,id) {
   const goals=getSavingsGoals(p);
   // Never delete the first (General Savings) — 0-index guard
   const idx=goals.findIndex(g=>g.id===id);
-  if(idx<=0)return;
+  if(idx<0 || goals[idx].general)return;
   goals.splice(idx,1); save(); renderMonthView(key);
 }
 function editDate(key,pi) {
@@ -5530,21 +5627,40 @@ function getAccountOptions(selected) {
   return `<option value="">— Pay to —</option>${opts}<option value="__new__">＋ Add account…</option>`;
 }
 
+function addAccountFromPrompt() {
+  const name = prompt('New account name:');
+  if (!name || !name.trim()) return '';
+  const trimmed = name.trim();
+  if (!state.accounts) state.accounts = [...DEFAULT_ACCOUNTS];
+  if (!state.accounts.includes(trimmed)) state.accounts.push(trimmed);
+  return trimmed;
+}
+
 function handlePayToChange(key, pi, billId, sel) {
   if (sel.value === '__new__') {
-    const name = prompt('New account name:');
-    if (name && name.trim()) {
-      if (!state.accounts) state.accounts = [...DEFAULT_ACCOUNTS];
-      if (!state.accounts.includes(name.trim())) {
-        state.accounts.push(name.trim());
-      }
-      updateBill(key, pi, billId, 'payTo', name.trim());
+    const name = addAccountFromPrompt();
+    if (name) {
+      updateBill(key, pi, billId, 'payTo', name);
       render();
     } else {
       sel.value = '';
     }
   } else {
     updateBill(key, pi, billId, 'payTo', sel.value);
+  }
+}
+
+function handleSavingsPayToChange(key, pi, id, sel) {
+  if (sel.value === '__new__') {
+    const name = addAccountFromPrompt();
+    if (name) {
+      updateSavingsGoal(key, pi, id, 'payTo', name);
+      render();
+    } else {
+      sel.value = '';
+    }
+  } else {
+    updateSavingsGoal(key, pi, id, 'payTo', sel.value);
   }
 }
 
@@ -5575,7 +5691,7 @@ function buildPeriodCard(key, period, pi, canEdit) {
           <div class="period-safe-chip-label">Safe to spend</div>
           <div class="period-safe-chip-value" data-chip="${key}-${pi}">$${allowance.toFixed(2)}</div>
         </div>
-        ${buildPeriodSortChip(periodSortKey, sortStEarly)}
+        ${buildPeriodSortChip(periodSortKey, sortStEarly, !!period.billOrderManual)}
         <div class="period-card-actions">
           ${canEdit ? `<button class="icon-btn" type="button" onclick="editDate('${key}',${pi})" title="Edit date" aria-label="Edit date"><span class="material-symbols-outlined" aria-hidden="true">edit_calendar</span></button>
           <button class="icon-btn" type="button" onclick="deletePeriod('${key}',${pi})" title="Delete period" aria-label="Delete period"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>` : ''}
@@ -5717,7 +5833,7 @@ function buildPeriodCard(key, period, pi, canEdit) {
   outBody.id = outSectionId;
 
   const sortSt = cardSortState[periodSortKey];
-  const sortKey = sortSt ? (sortSt.dir === -1 ? `-${sortSt.col}` : sortSt.col) : 'default';
+  const sortKey = sortSt ? (sortSt.dir === -1 ? `-${sortSt.col}` : sortSt.col) : (period.billOrderManual ? 'manual' : 'default');
   const sortedBills = getSortedBills(period.bills, sortKey);
   const recurringBills = sortedBills.filter(b => b.recurring);
   const variableBills  = sortedBills.filter(b => !b.recurring);
@@ -5736,6 +5852,8 @@ function buildPeriodCard(key, period, pi, canEdit) {
   }
   const recurListDiv = mkListDiv();
   const varListDiv = mkListDiv();
+  recurListDiv.dataset.billGroup = 'recurring';
+  varListDiv.dataset.billGroup = 'variable';
 
   sortedBills.forEach((bill, billIdx) => {
     const row = document.createElement('div');
@@ -5776,18 +5894,16 @@ function buildPeriodCard(key, period, pi, canEdit) {
         </div>` : ''}
       </div>`;
 
-    // Check: paid toggle normally; in multi-select mode it picks/unpicks the row
+    // Tick circle: one click marks paid or unpaid. It never opens the action menu.
     const check = row.querySelector('.bill-check');
     if (check && canEdit) {
       check.style.cursor = 'pointer';
       check.addEventListener('click', (e) => {
+        e.preventDefault();
         e.stopPropagation();
-        if (ledgerMultiMode) {
-          handleRowClick(e, row, key, pi, bill, billIdx, false);
-          return;
-        }
-        const next = !bill.done;
-        toggleDone(key, pi, bill.id, next);
+        const live = getBill(key, pi, bill.id);
+        if (!live) return;
+        toggleDone(key, pi, bill.id, !live.done);
       });
     }
 
@@ -5802,7 +5918,10 @@ function buildPeriodCard(key, period, pi, canEdit) {
         setTimeout(() => { if (!dragLive) dragArmed = false; }, 0);
       };
       handle.addEventListener('pointerup', releaseArm);
-      handle.addEventListener('pointercancel', releaseArm);
+      // Starting a drag cancels the pointer before dragstart. Keep the arm briefly so the drag can begin.
+      handle.addEventListener('pointercancel', () => {
+        setTimeout(() => { if (!dragLive) dragArmed = false; }, 400);
+      });
       handle.addEventListener('click', (e) => {
         e.stopPropagation();
         handleRowClick(e, row, key, pi, bill, billIdx, true);
@@ -5886,51 +6005,129 @@ function buildPeriodCard(key, period, pi, canEdit) {
   savHead.innerHTML = `<span class="group-head-label">Savings</span><span class="group-head-amt">$${totalSavings.toFixed(2)}</span>`;
   savBlock.appendChild(savHead);
 
+  const savRecur = savingsGoals.filter(g => g.recurring);
+  const savVar = savingsGoals.filter(g => !g.recurring);
+  const savRecurTotal = savRecur.reduce((s,g)=>s+(parseFloat(g.amount)||0),0);
+  const savVarTotal = savVar.reduce((s,g)=>s+(parseFloat(g.amount)||0),0);
+  function mkSavList(group) {
+    const ld = document.createElement('div');
+    ld.className = 'bill-list';
+    ld.dataset.period = `${key}-${pi}`;
+    ld.dataset.billGroup = group;
+    ld.dataset.rowKind = 'savings';
+    if (canEdit) {
+      ld.addEventListener('dragover', billListDragOver);
+      ld.addEventListener('drop', (e) => billListDrop(e, key, pi));
+    }
+    return ld;
+  }
+  const savRecurList = mkSavList('recurring');
+  const savVarList = mkSavList('variable');
   savingsGoals.forEach((goal, gi) => {
-    const isFirst = gi === 0;
     const sRow = document.createElement('div');
-    sRow.className = 'ledger-row' + (goal.done ? ' is-paid' : '');
-    const nameVal = isFirst && !goal.name ? 'General Savings' : (goal.name || 'Savings');
+    sRow.className = 'ledger-row bill-row' + (goal.done ? ' is-paid is-done' : '');
+    sRow.dataset.key = key; sRow.dataset.pi = pi; sRow.dataset.billId = goal.id;
+    sRow.dataset.amount = goal.amount || 0; sRow.dataset.name = goal.name || '';
+    sRow.dataset.rowKind = 'savings';
+    const nameVal = goal.general && !goal.name ? 'General Savings' : (goal.name || 'Savings');
     const amt = parseFloat(goal.amount||0);
     const savPayTo = (goal.payTo || '').trim();
     sRow.innerHTML = `
-      <span class="ledger-handle row-handle is-spacer" aria-hidden="true"></span>
+      <div class="ledger-handle row-handle" title="Drag to reorder" aria-label="Drag to reorder">
+        <span class="material-symbols-outlined" aria-hidden="true">drag_indicator</span>
+      </div>
       <div class="bill-check" aria-hidden="true">${goal.done ? '<span class="material-symbols-outlined">check</span>' : ''}</div>
       <div class="ledger-main"><div class="ledger-name">${esc(nameVal)}</div></div>
       ${savPayTo
         ? `<div class="ledger-payto-tag">${esc(savPayTo)}</div>`
         : `<div class="ledger-payto-tag is-empty" aria-hidden="true"></div>`}
       <div class="ledger-amt">$${amt.toFixed(2)}</div>
-      ${canEdit && !isFirst ? `<button class="ledger-more" type="button" onclick="deleteSavingsGoal('${key}',${pi},'${goal.id}')"><span class="material-symbols-outlined">close</span></button>` : '<span></span>'}
+      <button class="ledger-more" type="button" data-row-more aria-label="More actions" title="More">
+        <span class="material-symbols-outlined" aria-hidden="true">more_horiz</span>
+      </button>
       <div class="ledger-detail">
         ${canEdit ? `<div class="ledger-edit-fields">
-          <input class="bill-name-input" type="text" value="${esc(nameVal)}" ${isFirst?'readonly':''}
-            onchange="updateSavingsGoal('${key}',${pi},'${goal.id}','name',this.value)">
+          <input class="bill-name-input" type="text" value="${esc(nameVal)}" ${goal.general?'readonly':''}
+            onchange="updateSavingsGoal('${key}',${pi},'${goal.id}','name',this.value)" onclick="event.stopPropagation()">
           <input class="bill-amount-input" type="number" step="0.01" value="${amt?amt.toFixed(2):''}"
-            onchange="updateSavingsGoal('${key}',${pi},'${goal.id}','amount',this.value)" oninput="refreshChip('${key}',${pi})">
-          <select class="payto-select" onchange="updateSavingsGoal('${key}',${pi},'${goal.id}','payTo',this.value)">${getAccountOptions(goal.payTo)}</select>
-          <button class="ledger-recur ${goal.recurring?'is-on':''}" type="button" onclick="toggleSavingsRecurring('${key}',${pi},'${goal.id}')">
-            <span class="material-symbols-outlined">autorenew</span>
-          </button>
-        </div>` : `<span class="ledger-chip">${esc(goal.payTo||'')}</span>`}
+            onchange="updateSavingsGoal('${key}',${pi},'${goal.id}','amount',this.value)" oninput="refreshChip('${key}',${pi})" onclick="event.stopPropagation()">
+          <select class="payto-select" onchange="handleSavingsPayToChange('${key}',${pi},'${goal.id}',this)" onclick="event.stopPropagation()">${getAccountOptions(goal.payTo)}</select>
+        </div>` : ''}
       </div>`;
     const check = sRow.querySelector('.bill-check');
     if (check && canEdit) {
       check.style.cursor = 'pointer';
       check.addEventListener('click', (e) => {
+        e.preventDefault();
         e.stopPropagation();
-        toggleSavingsDone(key, pi, goal.id, !goal.done);
+        const live = getSavingsGoals(getPeriod(key, pi)).find(g => g.id === goal.id);
+        if (!live) return;
+        toggleSavingsDone(key, pi, goal.id, !live.done);
+      });
+    }
+    const handle = sRow.querySelector('.row-handle');
+    let dragArmed = false;
+    let dragLive = false;
+    if (handle && canEdit) {
+      handle.addEventListener('pointerdown', () => { dragArmed = true; });
+      handle.addEventListener('pointerup', () => { setTimeout(() => { if (!dragLive) dragArmed = false; }, 0); });
+      handle.addEventListener('pointercancel', () => { setTimeout(() => { if (!dragLive) dragArmed = false; }, 400); });
+      handle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleRowClick(e, sRow, key, pi, goal, gi, true);
       });
     }
     if (canEdit) {
-      sRow.addEventListener('click', (e) => {
-        if (e.target.closest('input,button,select')) return;
-        sRow.classList.toggle('is-selected');
-        sRow.classList.toggle('is-expanded', sRow.classList.contains('is-selected'));
+      sRow.setAttribute('draggable', 'true');
+      sRow.addEventListener('dragstart', (e) => {
+        if (!dragArmed) { e.preventDefault(); return; }
+        dragLive = true;
+        billDragStart(e, key, pi, goal.id);
+      });
+      sRow.addEventListener('dragover', (e) => billDragOver(e, key, pi, goal.id));
+      sRow.addEventListener('drop', (e) => billDrop(e, key, pi, goal.id));
+      sRow.addEventListener('dragend', () => { dragArmed = false; dragLive = false; billDragEnd(); });
+    }
+    sRow.addEventListener('click', (e) => {
+      if (e.target.closest('.row-handle, .bill-check, input, select, button')) return;
+      if (sRow._suppressClick) {
+        sRow._suppressClick = false;
+        e.stopPropagation();
+        return;
+      }
+      e.stopPropagation();
+      handleRowClick(e, sRow, key, pi, goal, gi, false);
+    });
+    sRow.addEventListener('contextmenu', (e) => handleRowRightClick(e, sRow));
+    sRow.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button, input, select, .bill-check')) return;
+      e.preventDefault();
+      document.querySelectorAll('#tab-monthly .ledger-row.is-expanded').forEach((el) => {
+        if (el !== sRow) el.classList.remove('is-expanded');
+      });
+      sRow.classList.toggle('is-expanded');
+    });
+    const more = sRow.querySelector('[data-row-more]');
+    if (more) {
+      more.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        handleRowRightClick(e, sRow);
       });
     }
-    savBlock.appendChild(sRow);
+    wireLedgerLongPress(sRow, key, pi, goal, gi);
+    (goal.recurring ? savRecurList : savVarList).appendChild(sRow);
   });
+  const savRecurHead = document.createElement('div');
+  savRecurHead.className = 'group-head is-recurring';
+  savRecurHead.innerHTML = `<span class="group-head-label">Recurring</span><span class="group-head-amt">$${savRecurTotal.toFixed(2)}</span>`;
+  savBlock.appendChild(savRecurHead);
+  savBlock.appendChild(savRecurList);
+  const savVarHead = document.createElement('div');
+  savVarHead.className = 'group-head is-variable';
+  savVarHead.innerHTML = `<span class="group-head-label">Variable</span><span class="group-head-amt">$${savVarTotal.toFixed(2)}</span>`;
+  savBlock.appendChild(savVarHead);
+  savBlock.appendChild(savVarList);
   if (canEdit) {
     const add = document.createElement('button');
     add.type = 'button';
@@ -7407,8 +7604,16 @@ function ledgerRowDataFromEl(r) {
     billId: r.dataset.billId,
     amount: parseFloat(r.dataset.amount) || 0,
     name: r.dataset.name || '',
+    rowKind: r.dataset.rowKind || 'bill',
     el: r
   };
+}
+
+function ledgerRecord(r) {
+  const p = getPeriod(r.key, r.pi);
+  if (!p) return null;
+  const list = r.rowKind === 'savings' ? getSavingsGoals(p) : (p.bills || []);
+  return list.find(x => x.id === r.billId) || null;
 }
 
 function ledgerVisibleBillRows() {
@@ -7444,7 +7649,7 @@ function handleRowClick(e, row, key, pi, bill, billIdx, fromHandle=false) {
   // Don't intercept clicks on inputs/checkboxes/buttons (unless from handle)
   if (!fromHandle && e.target && ['INPUT','SELECT','BUTTON'].includes(e.target.tagName)) return;
 
-  const rowData = { key, pi, billId: bill.id, amount: parseFloat(bill.amount)||0, name: bill.name||'', el: row };
+  const rowData = { key, pi, billId: bill.id, amount: parseFloat(bill.amount)||0, name: bill.name||'', rowKind: row.dataset.rowKind || 'bill', el: row };
   const shift = !!e.shiftKey;
   const ctrl = !!(e.ctrlKey || e.metaKey);
 
@@ -7504,14 +7709,9 @@ function syncLedgerSelectionClasses() {
     el.classList.remove('is-expanded');
     const check = el.querySelector('.bill-check');
     if (!check) return;
-    if (ledgerMultiMode) {
-      check.innerHTML = on ? '<span class="material-symbols-outlined" aria-hidden="true">check</span>' : '';
-      check.classList.toggle('is-pick', on);
-    } else {
-      const paid = el.classList.contains('is-paid') || el.classList.contains('is-done');
-      check.innerHTML = paid ? '<span class="material-symbols-outlined" aria-hidden="true">check</span>' : '';
-      check.classList.remove('is-pick');
-    }
+    const paid = el.classList.contains('is-paid') || el.classList.contains('is-done');
+    check.innerHTML = paid ? '<span class="material-symbols-outlined" aria-hidden="true">check</span>' : '';
+    check.classList.remove('is-pick');
   });
 }
 
@@ -7556,17 +7756,17 @@ function ledgerToggleSelectAll() {
 }
 
 function ledgerDockHint() {
-  if (ledgerMultiMode) return 'Tap rows to add or remove';
+  if (ledgerMultiMode) return 'Tap rows to add or remove · Tap the circle to mark paid';
   if (window.matchMedia('(pointer: coarse), (hover: none)').matches) {
-    return 'Long-press a row to multi-select · Double-click to edit';
+    return 'Long-press a row to multi-select · Edit is in the menu';
   }
-  return 'Shift+click range · Ctrl+click to add · Double-click to edit';
+  return 'Shift+click range · Ctrl+click to add · Edit is in the menu';
 }
 
 /** Dock shows current recurrence state; tap flips to the opposite. */
 function selectionRecurringState() {
   if (!selectedRows.length) return { icon: 'autorenew', label: 'Recurring', next: false };
-  const flags = selectedRows.map((r) => !!getBill(r.key, r.pi, r.billId)?.recurring);
+  const flags = selectedRows.map((r) => !!ledgerRecord(r)?.recurring);
   const allOn = flags.every(Boolean);
   const allOff = flags.every((f) => !f);
   if (allOn) return { icon: 'autorenew', label: 'Recurring', next: false }; // tap → one-off
@@ -7608,13 +7808,16 @@ function updateSelBadge() {
       `</div>`
     : '';
 
+  const oneRow = selectedRows.length === 1;
+  const onlyGeneral = selectedRows.length > 0 && selectedRows.every(r => r.rowKind === 'savings' && ledgerRecord(r)?.general);
   const actions = selectedRows.length
-    ? `<div class="action-dock-actions action-dock-actions--5">` +
+    ? `<div class="action-dock-actions action-dock-actions--6">` +
+        `<button type="button" onclick="ctxEditSelected()" ${oneRow ? '' : 'disabled'} title="${oneRow ? 'Edit this row' : 'Select one row to edit'}"><span class="material-symbols-outlined" aria-hidden="true">edit</span>Edit</button>` +
         `<button type="button" onclick="ctxTogglePaid(${paid.next})" title="Mark as ${paid.label}"><span class="material-symbols-outlined" aria-hidden="true">${paid.icon}</span>${paid.label}</button>` +
-        `<button type="button" onclick="openModalMoveTo()"><span class="material-symbols-outlined" aria-hidden="true">drive_file_move</span>Move</button>` +
-        `<button type="button" onclick="openModalCalculate()"><span class="material-symbols-outlined" aria-hidden="true">calculate</span>Calculate</button>` +
-        `<button type="button" onclick="ctxToggleRecurring(${recur.next})" title="Tap to switch to ${recur.next ? 'Recurring' : 'One-off'}"><span class="material-symbols-outlined" aria-hidden="true">${recur.icon}</span>${recur.label}</button>` +
-        `<button type="button" class="is-danger" onclick="openModalDeleteBills()"><span class="material-symbols-outlined" aria-hidden="true">delete</span>Delete</button>` +
+        `<button type="button" onclick="openModalMoveTo()" ${onlyGeneral ? 'disabled' : ''} title="${onlyGeneral ? 'General Savings stays on this pay period' : 'Move'}"><span class="material-symbols-outlined" aria-hidden="true">drive_file_move</span>Move</button>` +
+        `<button type="button" onclick="openModalCalculate()" ${oneRow ? 'disabled' : ''} title="${oneRow ? 'Select two or more rows to calculate' : 'Calculate'}"><span class="material-symbols-outlined" aria-hidden="true">calculate</span>Calculate</button>` +
+        `<button type="button" onclick="ctxToggleRecurring(${recur.next})" ${onlyGeneral ? 'disabled' : ''} title="${onlyGeneral ? 'General Savings stays recurring' : ('Tap to switch to ' + (recur.next ? 'Recurring' : 'One-off'))}"><span class="material-symbols-outlined" aria-hidden="true">${recur.icon}</span>${recur.label}</button>` +
+        `<button type="button" class="is-danger" onclick="openModalDeleteBills()" ${onlyGeneral ? 'disabled' : ''} title="${onlyGeneral ? 'General Savings stays' : 'Delete'}"><span class="material-symbols-outlined" aria-hidden="true">delete</span>Delete</button>` +
       `</div>`
     : '';
 
@@ -7648,6 +7851,7 @@ function wireLedgerLongPress(row, key, pi, bill, billIdx) {
         key, pi, billId: bill.id,
         amount: parseFloat(bill.amount) || 0,
         name: bill.name || '',
+        rowKind: row.dataset.rowKind || 'bill',
         el: row
       };
       enterLedgerMultiMode(seed);
@@ -7686,8 +7890,26 @@ function openCtxSub(which) {
   });
 }
 
+function ctxEditSelected() {
+  if (selectedRows.length !== 1) return;
+  const ref = { key: selectedRows[0].key, pi: selectedRows[0].pi, billId: selectedRows[0].billId };
+  clearSelection();
+  // The menu button is replaced while the click is still bubbling, and that looks like an outside click.
+  // Open the row after that click finishes so the outside-click handler cannot close it again.
+  setTimeout(() => {
+    const row = ledgerResolveEl(ref);
+    if (!row) return;
+    document.querySelectorAll('#tab-monthly .ledger-row.is-expanded').forEach((el) => {
+      if (el !== row) el.classList.remove('is-expanded');
+    });
+    row.classList.add('is-expanded');
+    const name = row.querySelector('.bill-name-input');
+    if (name) name.focus();
+  }, 0);
+}
+
 function openModalCalculate() {
-  if (!selectedRows.length) return;
+  if (selectedRows.length < 2) return;
   const el = document.getElementById('calc-sel-count');
   if (el) el.textContent = `${selectedRows.length} row${selectedRows.length !== 1 ? 's' : ''}`;
   openModal('modal-calculate');
@@ -7695,16 +7917,30 @@ function openModalCalculate() {
 
 function ctxToggleRecurring(next) {
   if (!selectedRows.length) return;
-  const n = selectedRows.length;
   const setTo = !!next;
+  let changed = 0;
+  let keptGeneral = 0;
   selectedRows.forEach((r) => {
-    const bill = getBill(r.key, r.pi, r.billId);
-    if (bill) bill.recurring = setTo;
+    const bill = ledgerRecord(r);
+    if (!bill) return;
+    if (r.rowKind === 'savings' && bill.general) {
+      bill.recurring = true;
+      keptGeneral++;
+      return;
+    }
+    bill.recurring = setTo;
+    changed++;
   });
   clearSelection();
+  if (!changed) {
+    showToast('General Savings stays recurring');
+    render();
+    return;
+  }
   save();
   render();
-  showToast(`✓ ${n} row${n !== 1 ? 's' : ''} set to ${setTo ? 'Recurring' : 'One-off'}`);
+  const extra = keptGeneral ? ' General Savings stays recurring.' : '';
+  showToast(`✓ ${changed} row${changed !== 1 ? 's' : ''} set to ${setTo ? 'Recurring' : 'One-off'}.${extra}`);
 }
 
 /** ⋯ / right-click: select the row and show the bottom action dock (no dropdown). */
@@ -7718,6 +7954,7 @@ function handleRowRightClick(e, row) {
     billId: row.dataset.billId,
     amount: parseFloat(row.dataset.amount) || 0,
     name: row.dataset.name,
+    rowKind: row.dataset.rowKind || 'bill',
     el: row
   };
 
@@ -7890,7 +8127,7 @@ function confirmRecurrence() {
 // ─── Paid toggle (dock button) ───
 /** Dock shows the action a tap performs: Paid when anything is unpaid, Not paid when all are paid. */
 function selectionPaidState() {
-  const flags = selectedRows.map((r) => !!getBill(r.key, r.pi, r.billId)?.done);
+  const flags = selectedRows.map((r) => !!ledgerRecord(r)?.done);
   if (flags.length && flags.every(Boolean)) return { icon: 'remove_done', label: 'Not paid', next: false };
   return { icon: 'check_circle', label: 'Paid', next: true };
 }
@@ -7899,12 +8136,14 @@ function ctxTogglePaid(next) {
   if (!selectedRows.length) return;
   const n = selectedRows.length;
   const setTo = !!next;
-  const targets = selectedRows.map((r) => ({ key: r.key, pi: r.pi, billId: r.billId }));
+  const targets = selectedRows.map((r) => ({ key: r.key, pi: r.pi, billId: r.billId, rowKind: r.rowKind || 'bill' }));
   clearSelection();
   // toggleDone also keeps any linked payable in step
   targets.forEach((t) => {
-    const bill = getBill(t.key, t.pi, t.billId);
-    if (bill && !!bill.done !== setTo) toggleDone(t.key, t.pi, t.billId, setTo);
+    const item = ledgerRecord(t);
+    if (!item || !!item.done === setTo) return;
+    if (t.rowKind === 'savings') toggleSavingsDone(t.key, t.pi, t.billId, setTo);
+    else toggleDone(t.key, t.pi, t.billId, setTo);
   });
   showToast(`✓ ${n} row${n!==1?'s':''} marked as ${setTo ? 'Paid' : 'Not paid'}`);
 }
@@ -7914,6 +8153,10 @@ let _moveDestKey = null, _moveDestPi = null;
 
 function openModalMoveTo() {
   if (!selectedRows.length) return;
+  if (selectedRows.every(r => r.rowKind === 'savings' && ledgerRecord(r)?.general)) {
+    showToast('General Savings stays on this pay period');
+    return;
+  }
   _moveDestKey = null; _moveDestPi = null;
   document.getElementById('moveto-sel-count').textContent = `${selectedRows.length} row${selectedRows.length!==1?'s':''}`;
   document.getElementById('moveto-confirm-btn').disabled = true;
@@ -7973,8 +8216,9 @@ function confirmMoveTo() {
 
   const groups = {};
   selectedRows.forEach(r => {
-    const k = `${r.key}|${r.pi}`;
-    if (!groups[k]) groups[k] = { key: r.key, pi: r.pi, ids: [] };
+    const kind = r.rowKind || 'bill';
+    const k = `${kind}|${r.key}|${r.pi}`;
+    if (!groups[k]) groups[k] = { key: r.key, pi: r.pi, kind, ids: [] };
     groups[k].ids.push(r.billId);
   });
   const moved = [];
@@ -7982,15 +8226,32 @@ function confirmMoveTo() {
     const srcPeriod = getPeriod(g.key, g.pi);
     if (!srcPeriod) return;
     g.ids.forEach(id => {
-      const bill = srcPeriod.bills.find(b => b.id === id);
-      if (bill) moved.push({...bill, id: newId()});
+      if (g.kind === 'savings') {
+        const goal = getSavingsGoals(srcPeriod).find(b => b.id === id);
+        if (goal && !goal.general) moved.push({...goal, id: newId(), rowKind: 'savings'});
+      } else {
+        const bill = srcPeriod.bills.find(b => b.id === id);
+        if (bill) moved.push({...bill, id: newId(), rowKind: 'bill'});
+      }
     });
-    srcPeriod.bills = srcPeriod.bills.filter(b => !g.ids.includes(b.id));
+    if (g.kind === 'savings') srcPeriod.savingsGoals = getSavingsGoals(srcPeriod).filter(b => b.general || !g.ids.includes(b.id));
+    else srcPeriod.bills = srcPeriod.bills.filter(b => !g.ids.includes(b.id));
   });
-  destPeriod.bills.push(...moved);
+  moved.forEach(item => {
+    const copy = {...item};
+    const kind = copy.rowKind;
+    delete copy.rowKind;
+    if (kind === 'savings') getSavingsGoals(destPeriod).push(copy);
+    else destPeriod.bills.push(copy);
+  });
 
   closeModal('modal-moveto');
   clearSelection();
+  if (!moved.length) {
+    showToast('General Savings stays on this pay period');
+    render();
+    return;
+  }
   save();
   const [dy, dm] = _moveDestKey.split('-').map(Number);
   curYear = dy; curMonth = dm - 1;
@@ -8003,7 +8264,7 @@ function deleteBillsMessage() {
   if (!n) return '';
   if (n === 1) {
     const r = selectedRows[0];
-    const bill = getBill(r.key, r.pi, r.billId);
+    const bill = ledgerRecord(r);
     const name = (bill?.name || r.name || 'this expense').trim() || 'this expense';
     const account = (bill?.payTo || '').trim();
     const value = '$' + (parseFloat(bill?.amount ?? r.amount) || 0).toLocaleString('en-AU', {
@@ -8022,6 +8283,10 @@ function deleteBillsMessage() {
 function openModalDeleteBills() {
   closeCtx();
   if (!selectedRows.length) return;
+  if (selectedRows.every(r => r.rowKind === 'savings' && ledgerRecord(r)?.general)) {
+    showToast('General Savings stays');
+    return;
+  }
   const msg = document.getElementById('delete-bills-msg');
   if (msg) msg.innerHTML = deleteBillsMessage();
   const yesBtn = document.querySelector('#modal-delete-bills .modal-btn.danger');
@@ -8031,22 +8296,34 @@ function openModalDeleteBills() {
 
 function confirmBulkDelete() {
   if (!selectedRows.length) { closeModal('modal-delete-bills'); return; }
+  const deletable = selectedRows.filter(r => !(r.rowKind === 'savings' && ledgerRecord(r)?.general));
+  if (!deletable.length) {
+    closeModal('modal-delete-bills');
+    showToast('General Savings stays');
+    return;
+  }
+  selectedRows = deletable;
   const n = selectedRows.length;
+  const allSavings = selectedRows.every(r => r.rowKind === 'savings');
   const groups = {};
   selectedRows.forEach(r => {
-    const k = `${r.key}|${r.pi}`;
-    if (!groups[k]) groups[k] = { key: r.key, pi: r.pi, ids: [] };
+    const kind = r.rowKind || 'bill';
+    const k = `${kind}|${r.key}|${r.pi}`;
+    if (!groups[k]) groups[k] = { key: r.key, pi: r.pi, kind, ids: [] };
     groups[k].ids.push(r.billId);
   });
   Object.values(groups).forEach(g => {
     const p = getPeriod(g.key, g.pi);
-    if (p) p.bills = p.bills.filter(b => !g.ids.includes(b.id));
+    if (!p) return;
+    if (g.kind === 'savings') p.savingsGoals = getSavingsGoals(p).filter(b => b.general || !g.ids.includes(b.id));
+    else p.bills = p.bills.filter(b => !g.ids.includes(b.id));
   });
   clearSelection();
   save();
   render();
   closeModal('modal-delete-bills');
-  showToast(`✓ ${n} expense${n !== 1 ? 's' : ''} deleted`);
+  const noun = allSavings ? (n === 1 ? 'savings goal' : 'savings goals') : (n === 1 ? 'expense' : 'expenses');
+  showToast(`✓ ${n} ${noun} deleted`);
 }
 
 /** @deprecated Use openModalDeleteBills — kept for any leftover callers */

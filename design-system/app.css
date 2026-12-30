@@ -463,7 +463,12 @@ body.authed .action-dock[hidden] {
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 4px;
   }
-  body.authed .action-dock-actions.action-dock-actions--5 button {
+  body.authed .action-dock-actions.action-dock-actions--6 {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+  }
+  body.authed .action-dock-actions.action-dock-actions--5 button,
+  body.authed .action-dock-actions.action-dock-actions--6 button {
     font-size: 0.62rem;
     padding: 8px 2px;
   }

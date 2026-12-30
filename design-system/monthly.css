@@ -456,17 +456,7 @@
   font-size: 14px;
 }
 
-/* Multi-select mode: circles become pick indicators (not paid state) */
-#tab-monthly.is-ledger-multiselect .ledger-row.bill-row .bill-check {
-  border-color: var(--outline);
-  background: transparent;
-  color: transparent;
-}
-#tab-monthly.is-ledger-multiselect .ledger-row.bill-row .bill-check.is-pick {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--on-primary);
-}
+/* Multi-select keeps the circle as the paid mark. The row highlight shows the pick. */
 #tab-monthly.is-ledger-multiselect .ledger-row.bill-row.is-paid .bill-name,
 #tab-monthly.is-ledger-multiselect .ledger-row.bill-row.is-done .bill-name {
   /* Keep paid strikethrough readable while picking */
